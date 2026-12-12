@@ -160,6 +160,15 @@ struct MiniDeen : Filter {
       }
     }
 #endif
+#if MINIDEEN_NEON
+    // NEON is part of the arm64 baseline, so every opt value except 1 (C) selects it.
+    if (opt != 1) {
+      switch (in_vi.Format.BytesPerSample) {
+        case 1: minideen_core = minideen_NEON_8; break;
+        case 2: minideen_core = minideen_NEON_16; break;
+      }
+    }
+#endif
   }
 
   DSFrame GetFrame(int n, std::unordered_map<int, DSFrame> in_frames) override

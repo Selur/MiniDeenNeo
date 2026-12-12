@@ -36,8 +36,13 @@ sources = [
   'src/minideen_core.cpp',
 ]
 
-# The SIMD routines are selected at runtime, so they are built as separate
-# objects with their own instruction set flags. Other architectures (e.g. arm64) use the C routine.
+# NEON is part of the arm64 baseline and needs no extra flags.
+if host_machine.cpu_family() == 'aarch64'
+  sources += 'src/minideen_core_NEON.cpp'
+endif
+
+# The x86 SIMD routines are selected at runtime, so they are built as separate
+# objects with their own instruction set flags. Other architectures use the C routine.
 simd_libs = []
 if is_x86
   sse2_args = []

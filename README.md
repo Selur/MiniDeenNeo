@@ -8,7 +8,7 @@ This is a dual interface port of the [VapourSynth plugin MiniDeen](https://githu
 
 The VapourSynth interface uses the VapourSynth API 4 (VapourSynth R55 or newer). The AviSynth+ interface is unchanged.
 
-SSE2 is required to run optimized routine. AVX2 routine is also available. Unlike VapourSynth-MiniDeen, this filter returns binary identical result between SIMD and C routine, and SIMD routine does not call C routine for pixels close to frame border.
+SSE2 is required to run optimized routine. AVX2 routine is also available. On arm64 a NEON routine is used. Unlike VapourSynth-MiniDeen, this filter returns binary identical result between SIMD and C routine, and SIMD routine does not call C routine for pixels close to frame border.
 
 ## Usage
 
@@ -61,6 +61,8 @@ Parameters:
         2 - Use up to SSE2
         3 - Use up to AVX2
 
+    On arm64 every value except 1 uses NEON.
+
     Default: 0.
 
 
@@ -74,7 +76,7 @@ pip install vapoursynth_neo_minideen-<version>-py3-none-<platform>.whl
 
 The plugin is installed into `site-packages/vapoursynth/plugins`, which VapourSynth autoloads. For other VapourSynth installs (installer, system package), copy the library from the wheel into your plugin folder manually.
 
-On architectures without x86 SIMD (e.g. macOS arm64) only the C routine is available, `opt` has no effect there.
+On arm64 (e.g. macOS arm64) the NEON routine is used; on other architectures without x86 SIMD only the C routine is available and `opt` has no effect.
 
 ## Compilation (Meson)
 
