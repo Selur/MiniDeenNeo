@@ -3,10 +3,17 @@
 #if MINIDEEN_NEON
 #include <algorithm>
 
-// Rounds sum / counter half up, like (sum * 2 + counter) / (counter * 2) in the C routine.
+// (sum * 2 + counter) / (counter * 2) like the C routine: float estimate, then corrected with exact products.
 static inline uint32x4_t div_round(uint32x4_t sum, uint32x4_t counter) {
-  float32x4_t q = vdivq_f32(vcvtq_f32_u32(sum), vcvtq_f32_u32(counter));
-  return vcvtq_u32_f32(vaddq_f32(q, vdupq_n_f32(0.5f)));
+  const float32x4_t one = vdupq_n_f32(1.0f);
+  float32x4_t s = vcvtq_f32_u32(sum);
+  float32x4_t c = vcvtq_f32_u32(counter);
+  float32x4_t r = vcvtq_f32_u32(vcvtq_u32_f32(vaddq_f32(vdivq_f32(s, c), vdupq_n_f32(0.5f))));
+  float32x4_t half = vmulq_n_f32(c, 0.5f);
+  float32x4_t t = vsubq_f32(vmulq_f32(r, c), s);
+  r = vbslq_f32(vcgtq_f32(t, half), vsubq_f32(r, one), r);
+  r = vbslq_f32(vcleq_f32(t, vnegq_f32(half)), vaddq_f32(r, one), r);
+  return vcvtq_u32_f32(r);
 }
 
 template <PathType pt>
@@ -114,7 +121,8 @@ void minideen_NEON_8(const uint8_t *srcp, uint8_t *dstp, int width, int height, 
   const int step = 16;
 
   int fast_path_l = (radius | (step - 1)) + 1;
-  int fast_path_r = (width - radius) & -step;
+  // Planes narrower than radius would start the right border loop before the row.
+  int fast_path_r = std::max((width - radius) & -step, 0);
 
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < fast_path_l; x += step)
@@ -141,7 +149,8 @@ void minideen_NEON_16(const uint8_t *srcp8, uint8_t *dstp8, int width, int heigh
   const int step = 8;
 
   int fast_path_l = (radius | (step - 1)) + 1;
-  int fast_path_r = (width - radius) & -step;
+  // Planes narrower than radius would start the right border loop before the row.
+  int fast_path_r = std::max((width - radius) & -step, 0);
 
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < fast_path_l; x += step)

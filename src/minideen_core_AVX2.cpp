@@ -11,6 +11,15 @@ __m256 _mm256_rcpnr_ps(const __m256 &a) {
   return _mm256_sub_ps(_mm256_add_ps(r, r), _mm256_mul_ps(_mm256_mul_ps(r, a), r));
 }
 
+// Moves the whole-number estimate r to (sum * 2 + counter) / (counter * 2); r * counter and sum stay exact in float.
+static inline __m256 exact_round_ps(__m256 r, const __m256 &sum, const __m256 &counter) {
+  const __m256 one = _mm256_set1_ps(1.0f);
+  const __m256 half = _mm256_mul_ps(counter, _mm256_set1_ps(0.5f));
+  const __m256 t = _mm256_sub_ps(_mm256_mul_ps(r, counter), sum);
+  r = _mm256_sub_ps(r, _mm256_and_ps(_mm256_cmp_ps(t, half, _CMP_GT_OQ), one));
+  return _mm256_add_ps(r, _mm256_and_ps(_mm256_cmp_ps(t, _mm256_sub_ps(_mm256_setzero_ps(), half), _CMP_LE_OQ), one));
+}
+
 template <PathType pt>
 static void core_8(const uint8_t *srcp, uint8_t *dstp, int y, int height, int stride, __m256i &bytes_th, int diff_l, int diff_r, int radius) {
   alignas(64) uint8_t border_check[128] = {};
@@ -155,12 +164,19 @@ static void core_16(const uint16_t *srcp, uint16_t *dstp, int y, int height, int
   __m256 counter_lo = _mm256_cvtepi32_ps(_mm256_unpacklo_epi16(counter, zeroes));
   __m256 counter_hi = _mm256_cvtepi32_ps(_mm256_unpackhi_epi16(counter, zeroes));
 
-  __m256 resultf_lo = _mm256_mul_ps(_mm256_cvtepi32_ps(sum_lo), _mm256_rcpnr_ps(counter_lo));
-  __m256 resultf_hi = _mm256_mul_ps(_mm256_cvtepi32_ps(sum_hi), _mm256_rcpnr_ps(counter_hi));
+  __m256 sumf_lo = _mm256_cvtepi32_ps(sum_lo);
+  __m256 sumf_hi = _mm256_cvtepi32_ps(sum_hi);
+
+  __m256 resultf_lo = _mm256_mul_ps(sumf_lo, _mm256_rcpnr_ps(counter_lo));
+  __m256 resultf_hi = _mm256_mul_ps(sumf_hi, _mm256_rcpnr_ps(counter_hi));
 
   // Add 0.5f for rounding.
-  resultf_lo = _mm256_add_ps(resultf_lo, _mm256_set1_ps(0.501f));
-  resultf_hi = _mm256_add_ps(resultf_hi, _mm256_set1_ps(0.501f));
+  resultf_lo = _mm256_add_ps(resultf_lo, _mm256_set1_ps(0.5f));
+  resultf_hi = _mm256_add_ps(resultf_hi, _mm256_set1_ps(0.5f));
+
+  // The reciprocal is not precise enough near 65535, so correct the truncated estimate.
+  resultf_lo = exact_round_ps(_mm256_cvtepi32_ps(_mm256_cvttps_epi32(resultf_lo)), sumf_lo, counter_lo);
+  resultf_hi = exact_round_ps(_mm256_cvtepi32_ps(_mm256_cvttps_epi32(resultf_hi)), sumf_hi, counter_hi);
 
   __m256i result_lo = _mm256_cvttps_epi32(resultf_lo);
   __m256i result_hi = _mm256_cvttps_epi32(resultf_hi);
@@ -182,7 +198,8 @@ void minideen_AVX2_8(const uint8_t *srcp, uint8_t *dstp, int width, int height, 
   int width_simd = width & -step;
 
   int fast_path_l = (radius | (step - 1)) + 1;
-  int fast_path_r = (width - radius) & -step;
+  // Planes narrower than radius would start the right border loop before the row.
+  int fast_path_r = std::max((width - radius) & -step, 0);
 
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < fast_path_l; x += step)
@@ -210,7 +227,8 @@ void minideen_AVX2_16(const uint8_t *srcp8, uint8_t *dstp8, int width, int heigh
   const int step = 16;
 
   int fast_path_l = (radius | (step - 1)) + 1;
-  int fast_path_r = (width - radius) & -step;
+  // Planes narrower than radius would start the right border loop before the row.
+  int fast_path_r = std::max((width - radius) & -step, 0);
 
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < fast_path_l; x += step)
